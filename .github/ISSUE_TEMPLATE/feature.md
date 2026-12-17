@@ -1,12 +1,6 @@
 ---
 name: Feature
-about: Input for a spec
+about: Describe your wish or paste an approved Claude Project spec
 ---
-## Problem
-<!-- Who needs what, and why? -->
-
-## Done when
-- 
-
-## Out of scope
-- 
+<!-- Plain language is enough. Include important limits or Artifact decisions.
+After submitting, request planning in a separate comment if needed. -->
