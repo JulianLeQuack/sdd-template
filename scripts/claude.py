@@ -43,27 +43,114 @@ def split_lockfiles(diff):
     return "".join(kept), lockfiles
 
 
+APPROVE = "/approve-spec"
+RECEIPT = "### Approved spec · owner command "
+STATES = {"planning", "approved", "development", "review", "changes-requested", "ready", "blocked"}
+
+
+def items(path):
+    page = 1
+    while True:
+        batch = json.loads(api(f"{path}?per_page=100&page={page}"))
+        yield from batch
+        if len(batch) < 100:
+            return
+        page += 1
+
+
+def approval_command(c):
+    return (c["user"]["login"] == os.environ["GITHUB_REPOSITORY_OWNER"]
+            and c["body"].strip().splitlines()[:1] == [APPROVE]
+            and c["created_at"] == c["updated_at"])
+
+
+def snapshot(event):
+    """Freeze the selected text so later edits to the wish or proposal cannot change it."""
+    issue, command = event["issue"], event["comment"]
+    require("pull_request" not in issue and approval_command(command)
+            and issue["user"]["login"] == os.environ["GITHUB_REPOSITORY_OWNER"],
+            "Use /approve-spec on your own issue, optionally followed by the spec on a new line.")
+    lines = command["body"].strip().splitlines()
+    text = "\n".join(lines[1:]).strip()
+    if not text:
+        proposals = [c for c in items(f"issues/{issue['number']}/comments") if c["id"] < command["id"]
+                     and c["user"]["login"] == BOT and c["body"].startswith(f"### {SPEC_TITLE}\n")]
+        if proposals:
+            proposal = proposals[-1]
+            require(proposal["updated_at"] <= command["created_at"], "Proposal edited. Approve again.")
+            text = proposal["body"].split("\n", 1)[1].strip()
+        else:
+            text = (issue["body"] or "").strip()
+    require(0 < len(text) <= MAX_REQUIREMENTS, "Use a nonempty spec of up to 12000 characters.")
+    comment(issue["number"], RECEIPT[4:] + str(command["id"]), text)
+
+
 def approved_requirements(description):
-    """The owner's issue is the baseline, not the PR description the implementer wrote."""
     numbers = set(LINKED_ISSUE.findall(description or ""))
     require(len(numbers) == 1, "Link exactly one issue in the PR description, e.g. 'Closes #12'.")
     number = numbers.pop()
-    owner = os.environ["GITHUB_REPOSITORY_OWNER"]
     issue = json.loads(api(f"issues/{number}"))
-    require("pull_request" not in issue and issue["user"]["login"] == owner,
+    require("pull_request" not in issue and issue["user"]["login"] == os.environ["GITHUB_REPOSITORY_OWNER"],
             f"#{number} must be an issue opened by the repository owner.")
-    history = []
-    for comment in json.loads(api(f"issues/{number}/comments?per_page=100")):
-        author, text = comment["user"]["login"], comment["body"].strip()
-        if author == owner and not text.startswith("@claude"):
-            history.append({"by": "owner", "text": text})
-        elif author == BOT and text.startswith(f"### {SPEC_TITLE}"):
-            history.append({"by": "claude", "text": text})
-    requirements = {"issue": number, "title": issue["title"], "wish": issue["body"], "history": history}
-    require(len(json.dumps(requirements, ensure_ascii=False)) <= MAX_REQUIREMENTS,
-            f"The discussion in #{number} is too long. Post the final approved spec as one comment "
-            "in a new issue and link that one.")
-    return requirements
+    history = list(items(f"issues/{number}/comments"))
+    commands = [c for c in history if approval_command(c)]
+    require(commands, f"Post /approve-spec in #{number} before requesting review.")
+    command_id = commands[-1]["id"]
+    prefix = f"{RECEIPT}{command_id}\n\n"
+    receipts = [c for c in history if c["user"]["login"] == BOT and c["body"].startswith(prefix)
+                and c["id"] > command_id and c["updated_at"] == c["created_at"]]
+    require(len(receipts) == 1, "Missing or ambiguous snapshot. Approve again.")
+    receipt = receipts[0]
+    spec = receipt["body"][len(prefix):].strip().replace("@\u200b", "@")
+    require(0 < len(spec) <= MAX_REQUIREMENTS, "Invalid approved spec length.")
+    return {"issue": number, "approval": command_id, "snapshot": receipt["id"], "spec": spec}
+
+
+def project_context():
+    # Trusted default-branch documents only. Bound cost and flag omissions.
+    result = {}
+    for name in ("ARCHITECTURE", "DECISIONS"):
+        path = Path("docs") / (name + ".md")
+        if path.is_file() and not path.is_symlink():
+            text = path.read_text().strip()
+            if len(text) > 1500:
+                text = (text[:1500] + " [truncated]" if name == "ARCHITECTURE"
+                        else "[truncated] " + text[-1500:])
+            result[name] = text
+    return result
+
+
+def status(number, state):
+    """Keep other labels intact. A label failure must not cost another model call."""
+    require(state in STATES, "Unknown status")
+    label = "status:" + state
+    try:
+        labels = json.loads(api(f"issues/{number}"))["labels"]
+        if not any(item["name"] == label for item in items("labels")):
+            api("labels", "-f", "name=" + label, "-f", "color=1d76db")
+        api(f"issues/{number}/labels", "-F", "labels[]=" + label)
+        for item in labels:
+            old = item["name"]
+            if old != label and old in {"status:" + s for s in STATES}:
+                api(f"issues/{number}/labels/{old}", "-X", "DELETE")
+    except subprocess.CalledProcessError:
+        print("::warning::Could not update status labels. Check Issues write access.")
+
+
+def route(event, folder):
+    number = event["issue"]["number"]
+    command = event["comment"]["body"].strip()
+    if command.startswith(APPROVE):
+        snapshot(event)
+        status(number, "approved")
+    elif command == "/develop":
+        approved_requirements(f"Closes #{number}")
+        status(number, "development")
+    else:
+        prepare(event, folder)
+        status(number, "review" if "pull_request" in event["issue"] else "planning")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print("model=true", file=out)
 
 
 def review_input(number):
@@ -80,7 +167,7 @@ def review_input(number):
             f"(limit {MAX_DIFF}). Split this PR.")
     requirements = approved_requirements(pr["body"])
     require(json.loads(api(f"pulls/{number}"))["head"]["sha"] == sha, "PR changed during read.")
-    return sha, {"approved_requirements": requirements, "pr_description": pr["body"],
+    return sha, {"approved_requirements": requirements, "project_context": project_context(), "pr_description": pr["body"],
                  "diff": diff, "lockfiles_changed_not_shown": lockfiles}
 
 
@@ -91,13 +178,14 @@ def prepare(event, folder):
         require(command == "@claude review", "Use @claude review")
         sha, data = review_input(issue["number"])
         (folder / "head.txt").write_text(sha)
+        (folder / "approval.json").write_text(json.dumps(data["approved_requirements"]))
         instruction = Path("prompts/REVIEW.md").read_text()
     else:
         require(re.fullmatch(r"@claude spec(?:\s+.*)?", command, re.DOTALL), "Use @claude spec")
         data = {"title": issue["title"], "wish": issue["body"], "scope": command[len("@claude spec"):].strip()}
         instruction = Path("prompts/PROJECT_KICKOFF.md").read_text()
     payload = json.dumps(data, ensure_ascii=False)
-    limit = MAX_DIFF + MAX_REQUIREMENTS + 6000 if "diff" in data else 6000
+    limit = MAX_DIFF + MAX_REQUIREMENTS + 10000 if "diff" in data else 6000
     require(len(payload) <= limit, "Shorten the input.")
     rules = Path(".specify/memory/constitution.md").read_text()
     (folder / "request.txt").write_text(
@@ -108,7 +196,7 @@ def prepare(event, folder):
 
 def comment(number, title, text):
     # A model response or error must never serve as a command to another integration.
-    body = f"### {title}\n\n" + text.replace("@", "@\u200b")
+    body = f"### {title}\n\n" + text.replace("@\u200b", "@").replace("@", "@\u200b")
     api(f"issues/{number}/comments", "-f", "body=" + body)
 
 
@@ -120,22 +208,29 @@ def publish(event, folder):
     title = SPEC_TITLE
     if "pull_request" in issue:
         sha = (folder / "head.txt").read_text()
-        require(json.loads(api(f"pulls/{number}"))["head"]["sha"] == sha, "Stale review.")
-        title = f"Claude · review of {sha}"
+        pr = json.loads(api(f"pulls/{number}"))
+        require(pr["head"]["sha"] == sha, "Stale review.")
+        baseline = json.loads((folder / "approval.json").read_text())
+        require(approved_requirements(pr["body"]) == baseline, "Approval changed. Review again.")
+        title = f"Claude · review of {sha} · issue #{baseline['issue']} snapshot {baseline['snapshot']}"
     comment(number, title, answer)
+    if "pull_request" in issue:
+        verdict = answer.splitlines()[0].strip()
+        status(number, {"PASS": "ready", "BLOCKED": "changes-requested"}.get(verdict, "blocked"))
 
 
 def report_failure(event, folder):
     error = folder / "error.txt"
-    reason = error.read_text() if error.exists() else "The run stopped before Claude answered."
+    reason = error.read_text() if error.exists() else "The command did not complete. Check the log before retrying."
     run = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format(**os.environ)
-    comment(event["issue"]["number"], "Claude · not run", f"{reason}\n\n[Run log]({run})")
+    comment(event["issue"]["number"], "Command stopped", f"{reason}\n\n[Run log]({run})")
+    status(event["issue"]["number"], "blocked")
 
 
 if __name__ == "__main__":
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     folder = Path(os.environ["RUNNER_TEMP"])
-    steps = {"prepare": prepare, "publish": publish, "report-failure": report_failure}
+    steps = {"prepare": route, "publish": publish, "report-failure": report_failure}
     try:
         steps[sys.argv[1]](event, folder)
     except SystemExit as stop:

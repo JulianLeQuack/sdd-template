@@ -1,6 +1,6 @@
 Closes #
 
-Approval link and spec path:
+Approved spec snapshot link and spec path:
 
 ## Approved criteria
 <!-- Quote the approved criteria verbatim, or expected behavior for a small fix. -->
