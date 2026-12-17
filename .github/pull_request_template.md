@@ -1,6 +1,7 @@
+<!-- For a planning-only PR replace this template with the scope, constraints and acceptance criteria. Leave the feature issue open. -->
 Closes #
 
-Approved spec snapshot link and spec path:
+Approved spec snapshot comment URL and spec path:
 
 ## Approved criteria
 <!-- Quote the approved criteria verbatim, or expected behavior for a small fix. -->

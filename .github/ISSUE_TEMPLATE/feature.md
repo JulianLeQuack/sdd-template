@@ -1,6 +1,6 @@
 ---
 name: Feature
-about: Describe your wish or paste an approved Claude Project spec
+about: Record the scope and acceptance criteria agreed in Claude
 ---
-<!-- Plain language is enough. Include important limits or Artifact decisions.
-After submitting, request planning in a separate comment if needed. -->
+<!-- Paste the final spec here, including Artifact decisions and a failure case.
+The owner then posts /approve-spec in a separate comment. -->
