@@ -1,0 +1,16 @@
+# Dependabot: update PRs for dependencies and pinned actions, no Claude tokens.
+# In repo settings also enable "Dependabot alerts" and "Dependabot security updates".
+version: 2
+updates:
+  # PLACEHOLDER >>> ECOSYSTEMS: uncomment and adapt per package manager.
+  # - package-ecosystem: npm
+  #   directory: "/"
+  #   schedule:
+  #     interval: monthly
+  # <<< ECOSYSTEMS
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci

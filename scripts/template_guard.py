@@ -7,6 +7,8 @@ INFRA = {
     ".github/workflows/status.yml", ".github/workflows/ci.yml",
     ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/feature.md",
     "scripts/status.py", "scripts/template_guard.py", "scripts/test_template.py",
+    ".github/workflows/security.yml", ".github/dependabot.yml",
+    "scripts/bootstrap_repo.sh", "scripts/bootstrap_repo.py", "scripts/test_bootstrap.py",
     "specs/.gitkeep",
 }
 

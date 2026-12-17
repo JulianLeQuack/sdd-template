@@ -14,7 +14,7 @@ No local setup, Codespace, API key or AI subscription secret is needed. Actions 
 
 ## Security checks before merge
 
-Goal: secrets, dependencies and known CVEs are scanned, and `main` only accepts pull requests whose checks passed. The set below is stack-independent and free for **public** repositories under a personal account. It is taken from [jewelintory](https://github.com/JulianLeQuack/jewelintory) (`.github/dependabot.yml`, `.github/workflows/security.yml`, `.github/workflows/ci.yml`). Copy those files and replace the marked ecosystem and CodeQL language blocks.
+Goal: secrets, dependencies and known CVEs are scanned, and `main` only accepts pull requests whose checks passed. The set below is stack-independent and free for **public** repositories under a personal account. The template includes CI, Security and Dependabot configuration.
 
 | Check | What it does | Where | Public repo | Private repo (GitHub Free) |
 | --- | --- | --- | --- | --- |
@@ -30,15 +30,26 @@ Goal: secrets, dependencies and known CVEs are scanned, and `main` only accepts 
 
 ### One-time setup per new repository
 
-1. Copy `.github/dependabot.yml` and `.github/workflows/security.yml` from jewelintory. Add one `dependabot.yml` entry per package manager and set the CodeQL `languages` (remove the job if the language is unsupported).
-2. Settings, Advanced Security (Settings, Security in the new UI): enable **Dependency graph**, **Dependabot alerts**, **Dependabot security updates**, **Secret scanning** and **Push protection**. Optionally enable **Private vulnerability reporting**.
-3. Let CI and Security run once on a pull request, so their job names become selectable.
-4. Settings, Rules, Rulesets, **New branch ruleset** targeting the default branch:
-   - Require a pull request before merging.
-   - Require status checks to pass: `check` (CI), `OSV-Scanner (PR, only new vulnerabilities)`, `Dependency review` and `CodeQL`.
-   - Block force pushes and deletion.
-   - Job names must be unique across all workflows, or the merge can be blocked ambiguously.
-5. The Gitleaks job runs after merge and weekly, not in PRs, so it is not a required check. Watch the Actions tab or enable push protection to catch secrets earlier.
+As a repository admin with Python 3.9+ and an authenticated GitHub CLI, run from the checkout:
+
+```sh
+scripts/bootstrap_repo.sh
+```
+
+The script enables Dependabot alerts and security updates, secret scanning and push protection.
+It creates or updates the active `main-protection` ruleset on the default branch. The script manages
+the entire rules list under that name. It requires a PR with zero approvals, blocks force pushes
+and deletion, and requires the four checks below. Use `--dry-run` to preview, pass `owner/repo`
+to select a target, or add `--private-vulnerability-reporting` to enable private reporting.
+Unavailable features are reported as skipped. Check the summary before relying on protection.
+
+**Manual steps.** New repositories already include both files. For older repositories missing them,
+copy `.github/dependabot.yml` and `.github/workflows/security.yml` from this template.
+Adapt the ecosystem and CodeQL language placeholders. Keep CodeQL default setup off.
+Run CI and Security once on a pull request so the check names exist. Confirm the dependency graph
+is enabled and the checks match `check`, `OSV-Scanner (PR, only new vulnerabilities)`,
+`Dependency review` and `CodeQL`. To replace the defaults, repeat `--checks 'job name'` once per
+required job, including only available checks on private repositories.
 
 ### Availability sources
 
