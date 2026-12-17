@@ -1,6 +1,6 @@
 """Only planning files and the template itself may pass before stack setup."""
-from pathlib import PurePosixPath
 import subprocess
+from pathlib import PurePosixPath
 
 INFRA = {
     "Makefile", "LICENSE", "AGENTS.md", "CLAUDE.md", "README.md", ".gitignore",
@@ -15,7 +15,10 @@ def allowed(name):
     path = PurePosixPath(name)
     if name in INFRA:
         return True
-    if path.parts[0] in ("specs", "docs", "prompts"):
+    if path.parts[0] == "specs":
+        # Spec Kit plans can add data models and API contracts next to the spec.
+        return path.suffix in {".md", ".yaml", ".yml", ".json"}
+    if path.parts[0] in ("docs", "prompts"):
         return path.suffix == ".md"
     if name.startswith((".agents/skills/", ".claude/skills/")):
         return path.name == "SKILL.md"

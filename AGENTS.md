@@ -7,5 +7,5 @@ Follow .specify/memory/constitution.md. The owner approves scope and merges.
 - For non-trivial work preserve the approved criteria in specs/<feature>/spec.md. Save plan.md and tasks.md for M/L. Use only relevant Spec Kit skills. Do not run the bundled single-agent workflow end to end.
 - For an obvious small bug reproduce it and add a failing regression test. For features map each criterion to a test. Keep changes in scope.
 - On first implementation replace template mode in Makefile with real setup, format, lint/types and test commands. Keep template-check. Run targeted tests during development, then make setup and make check. Report failures.
-- In the PR include the approved criteria, issue and acceptance evidence. Batch confirmed fixes in one pass. Stop on repeated failures. Address invalid findings with evidence. Request review of the revised SHA.
+- In the PR body write `Closes #<issue>` for exactly one issue and include the approved criteria and acceptance evidence. Claude reviews against that issue, not the PR body. Batch confirmed fixes in one pass. Stop on repeated failures. Address invalid findings with evidence. Request review of the revised SHA.
 - Read only the relevant files. Never weaken checks, expose credentials, change an approved spec or constitution without authorization, deploy or merge.
