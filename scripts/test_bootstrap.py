@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-CHECKS = ["check", "OSV-Scanner (PR, only new vulnerabilities)", "Dependency review", "CodeQL"]
+CHECKS = ["check", "OSV-Scanner (PR, only new vulnerabilities)", "Dependency review", "CodeQL",
+          "claude-approval"]
 STUB = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -130,6 +131,7 @@ class Bootstrap(unittest.TestCase):
         for ref in re.findall(r"uses: (\S+)", security):
             self.assertRegex(ref, r"@[0-9a-f]{40}$")
         workflows = "\n".join(p.read_text() for p in Path(".github/workflows").glob("*.yml"))
-        for name in CHECKS:
+        # claude-approval is a commit status set by scripts/pipeline.py, not a job name.
+        for name in [c for c in CHECKS if c != "claude-approval"]:
             self.assertEqual(workflows.splitlines().count("    name: " + name)
                              + workflows.splitlines().count("  " + name + ":"), 1)

@@ -4,9 +4,9 @@ from pathlib import PurePosixPath
 
 INFRA = {
     "Makefile", "LICENSE", "AGENTS.md", "CLAUDE.md", "README.md", "START_HERE.md", ".gitignore",
-    ".github/workflows/status.yml", ".github/workflows/ci.yml",
+    ".github/workflows/start.yml", ".github/workflows/claude-review.yml", ".github/workflows/ci.yml",
     ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/feature.md",
-    "scripts/status.py", "scripts/template_guard.py", "scripts/test_template.py",
+    "scripts/pipeline.py", "scripts/template_guard.py", "scripts/test_template.py",
     ".github/workflows/security.yml", ".github/dependabot.yml",
     "scripts/bootstrap_repo.sh", "scripts/bootstrap_repo.py", "scripts/test_bootstrap.py",
     "specs/.gitkeep",

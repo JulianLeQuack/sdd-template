@@ -1,6 +1,5 @@
-Owner checklist after review
+Owner checklist before merging (optional)
 
-- Compare the PR head with the reviewed SHA and the green CI run.
-- Verify each criterion, including the failure case, on a phone if relevant.
-- Record remaining risks, migrations and rollback instructions.
-- Merge manually. Create a GitHub release from the merged commit with version, changes and known limits. Update the roadmap.
+- Try the result, including the failure case, on a phone if relevant.
+- Record migrations and rollback instructions if there are any.
+- After merging, create a GitHub release if this completes a version and update the roadmap.

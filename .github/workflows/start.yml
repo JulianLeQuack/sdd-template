@@ -1,0 +1,22 @@
+# A new issue from the owner becomes a PR right away. That PR is what triggers Codex.
+# Add the label "no-build" while creating an issue to opt out.
+name: Start feature
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+jobs:
+  start:
+    if: >-
+      github.event.issue.user.login == github.repository_owner &&
+      !contains(github.event.issue.labels.*.name, 'no-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pipeline.py start
