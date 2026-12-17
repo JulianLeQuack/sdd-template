@@ -1,128 +1,201 @@
 import json
+import os
+import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import status
+import pipeline
 from template_guard import allowed
 
-ENV = {"GITHUB_REPOSITORY": "me/demo", "GITHUB_REPOSITORY_OWNER": "me"}
+ENV = {"GITHUB_REPOSITORY": "me/demo", "GITHUB_REPOSITORY_OWNER": "me",
+       "GITHUB_SERVER_URL": "https://github.com", "GITHUB_RUN_ID": "1"}
 
 
-def pr(sha="abcdef1234", body="Closes #3\nhttps://github.com/me/demo/issues/3#issuecomment-102"):
-    return json.dumps({"head": {"repo": {"full_name": "me/demo"}, "sha": sha}, "body": body})
+def pr(body="Closes #3", author="me", sha="abc", repo="me/demo"):
+    return {"number": 5, "body": body, "user": {"login": author},
+            "head": {"sha": sha, "repo": {"full_name": repo}}}
 
 
-def runs(number=5, result="success"):
-    return json.dumps({"workflow_runs": [{"display_title": f"CI for {number}", "conclusion": result}]})
+class FakeGitHub:
+    """Answers pipeline.api() by path and records statuses and comments."""
+
+    def __init__(self, **overrides):
+        self.pr = pr()
+        self.ci = "success"
+        self.files = ["src/app.js"]
+        self.commits = ["me"]
+        self.issue = {"title": "Budget", "body": "A1 Track expenses", "user": {"login": "me"}}
+        self.comments = []
+        self.diff = "diff --git a/src/app.js b/src/app.js\n+code\n"
+        self.statuses, self.posted = [], []
+        self.__dict__.update(overrides)
+
+    def __call__(self, path, *args):
+        if path.startswith("statuses/"):
+            self.statuses.append((path.split("/")[1], args[1].removeprefix("state=")))
+            return "{}"
+        if path == "issues/5/comments":
+            self.posted.append(args[1])
+            return "{}"
+        if "diff" in " ".join(args):
+            return self.diff
+        if path.startswith("actions/"):
+            return json.dumps({"workflow_runs": [{"conclusion": self.ci}]})
+        if path.startswith("pulls/5/files"):
+            return json.dumps([{"filename": f} for f in self.files])
+        if path.startswith("pulls/5/commits"):
+            return json.dumps([{"author": {"login": a}} for a in self.commits])
+        if path.startswith("issues/5/comments?"):
+            return json.dumps(self.comments)
+        if path == "issues/3":
+            return json.dumps(self.issue)
+        if path == "pulls/5":
+            return json.dumps(self.pr)
+        if path == "commits/abc/pulls":
+            return json.dumps([dict(self.pr, state="open")])
+        raise AssertionError(path)
 
 
-def issue(author="me", **extra):
-    return json.dumps({"title": "Budget", "body": "Track expenses", "user": {"login": author}, **extra})
+@patch.dict("os.environ", ENV)
+class ReviewGate(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def prepare(self, github, event=None):
+        with patch("pipeline.api", github):
+            return pipeline.prepare(event or {"workflow_run": {"head_sha": "abc"}}, self.folder)
+
+    def assert_stops(self, state, **overrides):
+        github = FakeGitHub(**overrides)
+        self.assertFalse(self.prepare(github))
+        self.assertEqual(github.statuses, [("abc", state)])
+        self.assertFalse((self.folder / "request.txt").exists())
+
+    def test_ready_for_review(self):
+        github = FakeGitHub()
+        self.assertTrue(self.prepare(github))
+        self.assertIn("A1 Track expenses", (self.folder / "request.txt").read_text())
+        self.assertEqual(github.statuses, [("abc", "pending")])
+
+    def test_waits_for_ci(self):
+        self.assert_stops("pending", ci="failure")
+
+    def test_waits_for_implementation(self):
+        self.assert_stops("pending", files=["specs/issue-3/spec.md"])
+
+    def test_needs_exactly_one_issue(self):
+        self.assert_stops("failure", pr=pr(body="no link"))
+        self.assert_stops("failure", pr=pr(body="Closes #3, fixes #4"))
+
+    def test_issue_must_be_from_owner(self):
+        self.assert_stops("failure", issue={"title": "x", "body": "y", "user": {"login": "stranger"}})
+
+    def test_review_limit_and_manual_override(self):
+        old = [{"user": {"login": pipeline.BOT}, "body": pipeline.REVIEW_TITLE + str(i)}
+               for i in range(pipeline.MAX_REVIEWS)]
+        self.assert_stops("failure", comments=old)
+        self.assertTrue(self.prepare(FakeGitHub(comments=old), {"inputs": {"pr": "5"}}))
+
+    def test_diff_limit_excludes_lockfiles(self):
+        lock = "diff --git a/package-lock.json b/package-lock.json\n" + "+lock\n" * 20000
+        github = FakeGitHub()
+        github.diff += lock
+        self.assertTrue(self.prepare(github))
+        (self.folder / "request.txt").unlink()
+        self.assert_stops("failure", diff="+" * (pipeline.MAX_DIFF + 1))
+
+    def test_dependabot(self):
+        bot = pr(author=pipeline.DEPENDABOT)
+        self.assert_stops("success", pr=bot, commits=[pipeline.DEPENDABOT])
+        github = FakeGitHub(pr=pr(body="", author=pipeline.DEPENDABOT),
+                            commits=[pipeline.DEPENDABOT, "someone"])
+        self.assertFalse(self.prepare(github))
+        self.assertEqual(github.statuses, [("abc", "failure")])
+
+    def test_forks_get_nothing(self):
+        github = FakeGitHub(pr=pr(repo="evil/demo"))
+        self.assertFalse(self.prepare(github))
+        self.assertEqual(github.statuses, [])
+
+    def publish(self, answer, head="abc"):
+        (self.folder / "pr.json").write_text('{"number": 5, "sha": "abc"}')
+        (self.folder / "answer.txt").write_text(answer)
+        github = FakeGitHub(pr=pr(sha=head))
+        with patch("pipeline.api", github):
+            pipeline.publish(self.folder)
+        return github
+
+    def test_only_pass_approves(self):
+        self.assertEqual(self.publish("PASS\nLooks right").statuses, [("abc", "success")])
+        for answer in ["BLOCKED\nPASS is not justified", "NEEDS CONTEXT\nMissing tests"]:
+            self.assertEqual(self.publish(answer).statuses, [("abc", "failure")])
+        for answer in ["", "PASSABLE", "I would say PASS", "Looks good.\nPASS"]:
+            with self.assertRaises(SystemExit):
+                self.publish(answer)
+
+    def test_stale_review_sets_nothing(self):
+        github = self.publish("PASS", head="newer")
+        self.assertEqual((github.statuses, github.posted), ([], []))
 
 
-def entry(who, text, number):
-    return {"user": {"login": who}, "body": text, "id": number, "created_at": 1, "updated_at": 1}
+@patch.dict("os.environ", ENV)
+class Start(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        previous = os.getcwd()
+        os.chdir(tmp.name)
+        self.addCleanup(os.chdir, previous)
+        self.event = {"repository": {"default_branch": "main"},
+                      "issue": {"number": 7, "title": "Budget", "body": "A1 Track",
+                                "user": {"login": "me"}}}
+
+    @patch("pipeline.git")
+    @patch("pipeline.api", side_effect=["[]", '{"number": 8}', "{}"])
+    def test_opens_labelled_pr(self, api, git):
+        pipeline.start(self.event)
+        self.assertIn("A1 Track", Path("specs/issue-7/spec.md").read_text())
+        self.assertIn("head=feature/issue-7", api.call_args_list[1].args)
+        self.assertEqual(api.call_args.args, ("issues/8/labels", "-f", "labels[]=codex"))
+
+    @patch("pipeline.git")
+    @patch("pipeline.api", return_value='[{"number": 8}]')
+    def test_is_idempotent(self, api, git):
+        pipeline.start(self.event)
+        git.assert_not_called()
+
+    @patch("pipeline.git")
+    @patch("pipeline.api", side_effect=["[]", "{}"])
+    def test_empty_issue(self, api, git):
+        self.event["issue"]["body"] = None
+        pipeline.start(self.event)
+        git.assert_not_called()
+
+    def test_stranger(self):
+        self.event["issue"]["user"]["login"] = "stranger"
+        with self.assertRaises(SystemExit):
+            pipeline.start(self.event)
 
 
-def approved(text="A1"):
-    return json.dumps([entry("me", "/approve-spec", 101),
-                        entry(status.BOT, status.RECEIPT + "101\n\n" + text, 102)])
-
-
-class TemplateTests(unittest.TestCase):
+class Repository(unittest.TestCase):
     def test_stack_guard(self):
         for name in ["src/app.js", "app.py", "docs/run.sh", "tests/test.py", "docs/api.yaml",
                      "scripts/app.py", "package.json", "specs/x/index.html"]:
             self.assertFalse(allowed(name), name)
-        for name in ["specs/001/spec.md", "specs/001/contracts/api.yaml",
-                     "specs/001/contracts/schema.json", "docs/DESIGN.md", "prompts/REVIEW.md"]:
+        for name in ["specs/001/spec.md", "specs/001/contracts/api.yaml", "scripts/pipeline.py",
+                     ".github/workflows/start.yml", ".github/workflows/claude-review.yml"]:
             self.assertTrue(allowed(name), name)
 
-    @patch.dict("os.environ", ENV)
-    @patch("status.api")
-    def test_paginated_approval(self, api):
-        earlier = [entry("other", "noise", i) for i in range(100)]
-        latest = json.loads(approved())
-        api.side_effect = [issue(), json.dumps(earlier), json.dumps(latest)]
-        self.assertEqual(status.approved_requirements("Closes #3")["snapshot"], 102)
-        self.assertTrue(api.call_args.args[0].endswith("&page=2"))
-        for history in [[], [entry("me", "Approved", 9)], [latest[1]],
-                        [entry("other", "/approve-spec", 101), latest[1]],
-                        [latest[0], dict(latest[1], updated_at=2)],
-                        latest + [entry("me", "/approve-spec", 103)]]:
-            api.side_effect = [issue(), json.dumps(history)]
-            with self.assertRaises(SystemExit):
-                status.approved_requirements("Closes #3")
-
-    @patch("status.api")
-    def test_status_preserves_other_labels(self, api):
-        api.side_effect = ['{"labels":[{"name":"bug"},{"name":"status:review"}]}', "[]", "", "", ""]
-        status.status(5, "ready")
-        self.assertIn("name=status:ready", api.call_args_list[2].args)
-        self.assertIn("labels[]=status:ready", api.call_args_list[3].args)
-        self.assertEqual(api.call_args.args, ("issues/5/labels/status:review", "-X", "DELETE"))
-
-    def test_no_model_in_actions(self):
+    def test_token_is_only_available_to_the_review_workflow(self):
         for workflow in Path(".github/workflows").glob("*.yml"):
-            text = workflow.read_text().lower()
-            for forbidden in ("secrets.", "anthropic", "openai/", "@claude", "codex exec"):
-                self.assertNotIn(forbidden, text)
+            secrets = set(re.findall(r"secrets\.(\w+)", workflow.read_text()))
+            expected = {"CLAUDE_CODE_OAUTH_TOKEN"} if workflow.name == "claude-review.yml" else set()
+            self.assertEqual(secrets, expected, workflow.name)
 
-    @patch.dict("os.environ", ENV)
-    @patch("status.status")
-    @patch("status.api")
-    def test_snapshot(self, api, label):
-        event = {"issue": dict(json.loads(issue(author="planner")), number=3),
-                 "comment": entry("me", "/approve-spec", 101)}
-        status.route(event)
-        self.assertIn("owner command 101\n\nTrack expenses", api.call_args.args[-1])
-        label.assert_called_with(3, "approved")
-        event["comment"]["body"] = "/approve-spec\nA2"
-        status.route(event)
-        self.assertTrue(api.call_args.args[-1].endswith("A2"))
-        event["comment"]["user"]["login"] = "planner"
-        with self.assertRaises(SystemExit):
-            status.route(event)
 
-    @patch.dict("os.environ", ENV)
-    @patch("status.status")
-    @patch("status.api")
-    def test_handoff(self, api, label):
-        event = {"issue": {"number": 3}, "comment": entry("me", "/develop", 103)}
-        api.side_effect = [issue(), "[]"]
-        with self.assertRaises(SystemExit):
-            status.route(event)
-        label.assert_not_called()
-        api.side_effect = [issue(), approved()]
-        status.route(event)
-        label.assert_called_once_with(3, "development")
-
-    @patch.dict("os.environ", ENV)
-    @patch("status.status")
-    @patch("status.api")
-    def test_manual_review(self, api, label):
-        event = {"issue": {"number": 5, "pull_request": {}},
-                 "comment": entry("me", "/ready abcdef1", 103)}
-        for responses in [[pr("bad")], [pr(), issue(), "[]"],
-                          [pr(body="Closes #3"), issue(), approved()],
-                          [pr(), issue(), approved(), runs(6)],
-                          [pr(), issue(), approved(), runs(result="failure")],
-                          [pr(), issue(), approved(), runs(), pr("changed")]]:
-            api.side_effect = responses
-            with self.assertRaises(SystemExit):
-                status.route(event)
-        label.assert_not_called()
-        api.side_effect = [pr(), issue(), approved(), runs(), pr(), ""]
-        status.route(event)
-        self.assertIn("head_sha=abcdef1234", api.call_args_list[-3].args[0])
-        label.assert_called_once_with(5, "ready")
-        self.assertIn("abcdef1234", api.call_args.args[-1])
-
-    @patch.dict("os.environ", ENV)
-    @patch("status.status")
-    def test_manual_labels(self, label):
-        for command in ["/review", "/changes-requested", "/blocked"]:
-            status.route({"issue": {"number": 5, "pull_request": {}},
-                          "comment": entry("me", command, 103)})
-            label.assert_called_with(5, command[1:])
+if __name__ == "__main__":
+    unittest.main()

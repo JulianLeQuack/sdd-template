@@ -5,7 +5,8 @@ import re
 import subprocess
 import sys
 
-CHECKS = ["check", "OSV-Scanner (PR, only new vulnerabilities)", "Dependency review", "CodeQL"]
+CHECKS = ["check", "OSV-Scanner (PR, only new vulnerabilities)", "Dependency review", "CodeQL",
+          "claude-approval"]
 SCANNING = ["secret_scanning", "secret_scanning_push_protection"]
 NAME = "main-protection"
 

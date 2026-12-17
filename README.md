@@ -1,16 +1,22 @@
 # sdd-template
 
-Plan and review in Claude. Build and fix in Codex. GitHub stores the approved spec, code, tests and review. You decide when to hand off and merge.
+You define requirements with Claude and merge the PR at the end. Everything in between runs by itself:
+
+issue → PR is opened → Codex implements → CI → Claude reviews → `claude-approval` unlocks the merge
 
 ## Start a project
 
-1. Choose **Use this template** and create a repository under your personal account. Enable Issues and Actions.
-2. Grant Claude and Codex access to the new repository through their own GitHub connections. Leave automatic AI reviews off to control usage.
-3. After the first CI run, require pull requests and add the GitHub Actions job `check` to the required status checks for `main` where your plan allows.
+1. Choose **Use this template** and create a repository under your personal account.
+2. **Settings → Actions → General**: enable *Allow GitHub Actions to create and approve pull requests*.
+3. Run `claude setup-token` (signed in with Claude Pro) and save the result under **Settings → Secrets and variables → Actions** as `CLAUDE_CODE_OAUTH_TOKEN`. This is a subscription token, not a paid API key.
+4. Connect the repository to Codex, then ask ChatGPT to create this event-triggered task:
 
-No local setup, Codespace, API key or AI subscription secret is needed. Actions uses GitHub's built-in token for CI and project status. No workflow sends code to an AI service.
+   > When a pull request with the label `codex` is opened in OWNER/REPO, or a comment containing "Codex: fix" is posted on one: use Codex to implement the requirements on the PR's branch, following AGENTS.md and prompts/CODEX_HANDOFF.md, and push to that branch. Never merge.
 
-**[Start your first feature from a phone](START_HERE.md)**
+   If your account can't run or push from such a task, comment `@codex implement this PR` on the new PR instead.
+5. **Settings → Rules → Rulesets**: for the default branch, require a pull request and the status checks `check` and `claude-approval`.
+
+**[Build your first feature](START_HERE.md)**
 
 ## Security checks before merge
 
@@ -39,7 +45,7 @@ scripts/bootstrap_repo.sh
 The script enables Dependabot alerts and security updates, secret scanning and push protection.
 It creates or updates the active `main-protection` ruleset on the default branch. The script manages
 the entire rules list under that name. It requires a PR with zero approvals, blocks force pushes
-and deletion, and requires the four checks below. Use `--dry-run` to preview, pass `owner/repo`
+and deletion, and requires the five checks below. Use `--dry-run` to preview, pass `owner/repo`
 to select a target, or add `--private-vulnerability-reporting` to enable private reporting.
 Unavailable features are reported as skipped. Check the summary before relying on protection.
 
@@ -48,7 +54,7 @@ copy `.github/dependabot.yml` and `.github/workflows/security.yml` from this tem
 Adapt the ecosystem and CodeQL language placeholders. Keep CodeQL default setup off.
 Run CI and Security once on a pull request so the check names exist. Confirm the dependency graph
 is enabled and the checks match `check`, `OSV-Scanner (PR, only new vulnerabilities)`,
-`Dependency review` and `CodeQL`. To replace the defaults, repeat `--checks 'job name'` once per
+`Dependency review`, `CodeQL` and `claude-approval`. To replace the defaults, repeat `--checks 'job name'` once per
 required job, including only available checks on private repositories.
 
 ### Availability sources

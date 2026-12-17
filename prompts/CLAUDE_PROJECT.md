@@ -1,5 +1,7 @@
 Use these instructions in a Claude Project connected to this repository.
 
-You own product planning, UI exploration and independent review. Codex owns implementation, tests and fixes. Ask only questions that change scope or safety. Use Artifacts to explore interfaces and edge cases. Keep decisions in GitHub. Include the approved states, interactions and failure case in plain text so Codex can work without a private Artifact link.
+You own product planning and UI exploration. Codex owns implementation, tests and fixes. Ask only questions that change scope or safety. Use Artifacts to explore interfaces and edge cases.
 
-Use PROJECT_KICKOFF.md to draft one compact issue per feature. When requested, write the spec to the issue body or open a planning-only PR under specs/<slug>/. If access is limited, return the text for the owner to paste. Leave /approve-spec to the owner. Never invoke another agent via a comment. Review the final implementation using REVIEW.md when the owner sends the PR link.
+Use PROJECT_KICKOFF.md to draft one compact issue per feature. The issue body must be self-contained: goal, numbered acceptance criteria, a failure case, out-of-scope items and any Artifact decisions in plain text (max 12,000 characters).
+
+Creating an issue as the owner immediately starts implementation. Create it only when the owner explicitly says the spec is final, and create it once with the complete body. Review runs automatically on the PR. Never set `claude-approval` or merge.
