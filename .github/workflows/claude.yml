@@ -8,7 +8,12 @@ permissions:
   issues: write
   pull-requests: read
 concurrency:
-  group: claude-${{ github.event.issue.number }}
+  # Only owner commands share a group. Other comments get their own group, so they cannot
+  # replace a command that is waiting for a running one.
+  group: >-
+    claude-${{ github.event.issue.number }}-${{
+    (github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, '@claude'))
+    && 'command' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -50,3 +55,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/claude.py publish
+      - name: Explain why there is no answer
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/claude.py report-failure
