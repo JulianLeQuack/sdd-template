@@ -1,33 +1,63 @@
-# Your first release from a phone
+# Your first feature from a phone
 
-## Once per project
+Complete the [repository setup](README.md#start-a-project) once. All AI requests start in Claude or Codex. Only you approve scope and merge.
 
-1. Choose **Use this template** and create a repository under your personal GitHub account. Enable Issues and Actions. Use a private repo for private work.
-2. Connect the repo to [Codex Cloud](https://chatgpt.com/codex) and leave automatic reviews off.
-3. For Claude comments follow [browser setup](README.md#set-up-from-a-browser). The Actions secret must be set separately in each project. Keep credentials out of issues. Without this secret, approval still works and you can use the prompts manually in Claude Projects.
-4. After the first CI run, open **Settings → Rules → Rulesets**. Target the default branch and require a PR. Enable **Require status checks to pass** and use **Add checks** to select the GitHub Actions job named `check`. Verify it appears in the list. Enable the up-to-date option if desired. Save and activate the rule where your plan allows.
+## 1. Plan in Claude
 
-## V0.1 in five steps
+Add [project instructions](prompts/CLAUDE_PROJECT.md), [kickoff](prompts/PROJECT_KICKOFF.md) and [review](prompts/REVIEW.md) to your Claude Project. Example for a portfolio:
 
-Use new top-level comments as the personal repository owner. Wait for each command to finish.
+> Plan V0.1 of my mobile art portfolio. Explore the gallery and artwork detail view in an Artifact. Once I choose the layout, capture the decisions, acceptance criteria and an unavailable-image case in one GitHub issue. No implementation.
 
-1. **Wish** — open your own issue. Try “Track my expenses on a phone. Keep entries across reloads. Reject negative amounts.” Include important [Artifact decisions](docs/prototypes/README.md).
-2. **Plan** — comment `@claude spec S`. For larger slices use M or L. If you have a final Claude Project spec, paste it into the issue instead and skip this call.
-3. **Approve** — read the complete proposal. Comment `/approve-spec` on its own to snapshot the last Claude proposal before that command, or the issue body if there is no proposal. If Claude asked a question, clarify first. To replace a proposal or approve specific text, post one comment like this:
+Ask Claude to put the final spec in the issue body. If your integration only creates PRs, use a planning PR with Markdown under `specs/<slug>/`. Review it yourself, merge the planning documents and copy the approved text into an issue with a permalink to that commit. Keep the issue open for the implementation. You can also paste the spec from Claude directly. Include [Artifact decisions](docs/prototypes/README.md) in plain text.
 
-   ```text
-   /approve-spec
-   A1 Save a positive expense locally.
-   A2 Reloading preserves the amount.
-   A3 Reject negative amounts without changing the saved list.
-   ```
+## 2. Approve on GitHub
 
-   Verify the **Approved spec** reply. Copy its link and text. New proposals and edits to the issue do not replace the snapshot. Post a fresh approval to change it. Keep prior commands and snapshots intact. Plain “Approved” comments from older projects need a new command.
-4. **Build** — optionally comment `/develop` on the issue to record the handoff. Open Codex Cloud and paste the [handoff prompt](prompts/CODEX_HANDOFF.md) with the snapshot. This step starts the development task. For XS and S skip the full implementation skill. For M/L use the documented feature check. On the first build configure real tests in the Makefile.
-5. **Review** — open the PR with `Closes #12` on its own line, using your issue number. Wait for green CI. Comment `@claude review` on the PR. Send confirmed findings together to Codex, then review the revised commit. Verify the SHA and approved snapshot before [merging manually](prompts/RELEASE_REVIEW.md).
+Read the issue. Post **one new top-level comment** as the personal repo owner:
 
-## Status on GitHub
+```text
+/approve-spec
+```
 
-The workflow creates labels on demand. The issue shows `status:planning`, `status:approved` or `status:development`. The PR shows `status:review`, then `status:ready` for PASS, `status:changes-requested` for BLOCKED or `status:blocked` for missing context. Command failures also set blocked. A new push clears ready on same-repo PRs. Request a fresh review after changing the approved spec. Labels are informational, never merge authorization.
+This saves the issue body as an **Approved spec** comment. If the final spec is in a reply, paste it immediately below the command in the same comment instead:
 
-Only planning and review call Claude. Approval and handoff labels use GitHub Actions minutes. If a command fails, check the linked run before retrying.
+```text
+/approve-spec
+A1 Show the gallery in one column on narrow phones.
+A2 Open an artwork with its title and medium.
+A3 Keep the title visible when its image cannot load.
+```
+
+Check the snapshot and copy its comment link. Keep it under 12,000 characters. Subsequent edits to the issue do not update it. To change scope, post a fresh approval, update the PR link and repeat review. Preserve the prior commands and snapshots.
+
+## 3. Implement in Codex
+
+Select the project repository in Codex. Send the issue link and [handoff prompt](prompts/CODEX_HANDOFF.md), for example:
+
+> Implement issue #1 against the latest Approved spec comment. Follow AGENTS.md. Configure real project checks, add tests and open a PR with Closes #1 and the exact snapshot comment URL. No merge or deployment.
+
+Use the actual issue number. XS fixes and S features go straight to tests and implementation. For M/L, Codex binds the approved plan and tasks with `make feature-check FEATURE=specs/<slug>`. On first build replace the template guard with project checks. Wait for green CI.
+
+## 4. Review in Claude
+
+Send Claude the PR and snapshot links in its own app:
+
+> Review this PR at its current commit using prompts/REVIEW.md. Compare the diff and tests with the approved snapshot. Post one review comment including the commit SHA. Do not edit the implementation.
+
+If the integration cannot post comments, copy the result into the PR yourself. If access is missing, provide the approved text, relevant files and diff. Send confirmed findings together to the original Codex task. Recheck the new commit. Follow the [release checklist](prompts/RELEASE_REVIEW.md) before merging.
+
+## Optional status tracking
+
+Post these as new comments, one at a time. Commands record status only. They never start a model.
+
+| Where | Command | Result |
+| --- | --- | --- |
+| Issue | `/planning` | Planning in Claude |
+| Issue | `/develop` | Development after approval |
+| PR | `/review` | Awaiting independent review |
+| PR | `/changes-requested` | Return findings to Codex |
+| Either | `/blocked` | Needs a decision |
+| Implementation PR | `/ready abcdef1` | Confirm a successful review using the actual first 7–40 characters of the reviewed commit SHA |
+
+The ready command checks the same-repo head, green CI, one linked issue and its latest snapshot link. It records **your confirmation** of Claude's review. GitHub cannot verify a private chat. A new push clears ready. Labels do not authorize a merge. Check for scope changes yourself.
+
+Upgrading an existing project? Previous AI mentions no longer trigger Actions. A bare approval now always snapshots the issue body. Remove any obsolete AI credentials from repository settings if no other workflow uses them.
