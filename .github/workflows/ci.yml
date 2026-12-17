@@ -1,5 +1,6 @@
 # Deterministic quality gate. Costs no AI usage. Configure it through the Makefile.
 name: CI
+run-name: CI for ${{ github.event.pull_request.number || github.ref }}
 on:
   pull_request:
   push:

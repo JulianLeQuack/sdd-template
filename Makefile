@@ -1,19 +1,16 @@
-# The single definition of "this code is good". CI, Claude and you all run `make check`.
-# In a new project, replace the four stub recipes with your stack's commands, e.g.
-#   TypeScript: npm ci | npx prettier --check . | npx eslint . && npx tsc --noEmit | npm test
-#   Python:     uv sync | uv run ruff format --check . | uv run ruff check . && uv run mypy . | uv run pytest
-.PHONY: setup check format-check lint test
+.PHONY: setup check template-check format-check lint test
 
+# Template mode. On first implementation replace setup and the three failing
+# recipes, then set check: template-check format-check lint test (remove the guard).
 setup:
-	@echo "::warning::'make setup' is not configured yet"
+	@python3 --version
 
-check: format-check lint test
+check: template-check
+	@python3 scripts/template_guard.py
 
-format-check:
-	@echo "::warning::'make format-check' is not configured yet"
+template-check:
+	@python3 -B -m unittest discover -s scripts -p 'test_*.py'
 
-lint:
-	@echo "::warning::'make lint' is not configured yet (include type checking)"
-
-test:
-	@echo "::warning::'make test' is not configured yet"
+format-check lint test:
+	@echo "::error::Configure $@ for the project stack" >&2
+	@exit 1
