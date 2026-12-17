@@ -12,7 +12,7 @@ concurrency:
   # replace a command that is waiting for a running one.
   group: >-
     claude-${{ github.event.issue.number }}-${{
-    (github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, '@claude'))
+    (github.event.comment.author_association == 'OWNER' && (startsWith(github.event.comment.body, '@claude') || startsWith(github.event.comment.body, '/')))
     && 'command' || github.run_id }}
   cancel-in-progress: false
 
@@ -24,7 +24,10 @@ jobs:
       github.actor == github.repository_owner &&
       github.run_attempt == 1 &&
       github.event.issue.state == 'open' &&
-      ((!github.event.issue.pull_request && startsWith(github.event.comment.body, '@claude spec')) ||
+      ((!github.event.issue.pull_request &&
+        (startsWith(github.event.comment.body, '@claude spec') ||
+         startsWith(github.event.comment.body, '/approve-spec') ||
+         github.event.comment.body == '/develop')) ||
       (github.event.issue.pull_request && github.event.comment.body == '@claude review'))
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -34,16 +37,19 @@ jobs:
           persist-credentials: false
           # issue_comment runs on the trusted default branch. Never check out PR code.
           ref: ${{ github.sha }}
-      - name: Prepare bounded input
+      - name: Route owner command
+        id: route
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/claude.py prepare
       - name: Install Claude Code outside the checkout
+        if: steps.route.outputs.model == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           npm install --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@2.1.351
           node node_modules/@anthropic-ai/claude-code/install.cjs
       - name: One tool-free Claude request
+        if: steps.route.outputs.model == 'true'
         working-directory: ${{ runner.temp }}
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -52,6 +58,7 @@ jobs:
           node_modules/.bin/claude -p --model sonnet --tools "" --strict-mcp-config \
             --no-session-persistence --max-turns 1 < request.txt > answer.txt
       - name: Publish comment
+        if: steps.route.outputs.model == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/claude.py publish

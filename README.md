@@ -1,5 +1,7 @@
 # sdd-template
 
+[Start here: first release from a phone](START_HERE.md)
+
 Plan and review with Claude Pro. Implement, test and fix with Codex in ChatGPT Plus. GitHub holds the approved requirements, code and review history. A human decides what ships.
 
 ## Set up from a browser
@@ -13,9 +15,9 @@ Plan and review with Claude Pro. Implement, test and fix with Codex in ChatGPT P
 ## From a phone
 
 1. **Wish** — open a GitHub issue with a short request. For example, “Let me enter expenses on my phone and see the monthly total, even after a reload.”
-2. **Plan** — post a separate issue comment `@claude spec S`. Or paste your Claude Project spec directly and skip this call. Include [Artifact decisions](docs/prototypes/README.md). Approve the exact version in a comment. If clarification is needed, update the issue body before requesting a new spec. The bot reads only title, body and current command.
-3. **Build** — in Codex Cloud select the repo and submit the [handoff](prompts/CODEX_HANDOFF.md) with the approved text. Open the PR from the task. Include the approved criteria in the PR body. The handoff is manual. No bot can trigger the next model.
-4. **Review** — wait for green CI. In the PR conversation post exactly `@claude review`. The PR body must say `Closes #<issue>`. Claude receives that issue (your text, its proposed specs and your comments), the description, the diff without lockfiles and the project rules, and reviews against your approved version, not the description. It posts findings for the checked commit. A comment is advisory and does not count as a GitHub approval.
+2. **Plan** — post a separate issue comment `@claude spec S`. Or paste your Claude Project spec directly and skip this call. Include [Artifact decisions](docs/prototypes/README.md). Approve with `/approve-spec` and verify the resulting snapshot. See [approval options](START_HERE.md). If clarification is needed, update the issue body before requesting a new spec. The bot reads only title, body and current command.
+3. **Build** — in Codex Cloud select the repo and submit the [handoff](prompts/CODEX_HANDOFF.md) with the approved snapshot link and text. Use `/develop` in the issue to mark the handoff. Open the PR from the task. Include the approved criteria in the PR body. The handoff is manual. No bot can trigger the next model.
+4. **Review** — wait for green CI. In the PR conversation post exactly `@claude review`. The PR body must say `Closes #<issue>`. Claude receives the latest approved snapshot, PR description, diff without lockfiles, project rules and up to 1,500 characters each from the beginning of ARCHITECTURE.md and end of DECISIONS.md on the default branch. It posts findings for the checked commit. A comment is advisory and does not count as a GitHub approval.
 5. **Fix** — send confirmed findings together to the original Codex task. After changes, check CI and request review of the new head. Stop after one correction round for a human decision if blockers remain. Follow the [release checklist](prompts/RELEASE_REVIEW.md).
 
 ## Scope and usage
